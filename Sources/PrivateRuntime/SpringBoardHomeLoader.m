@@ -21,7 +21,7 @@ static NSArray<NSString *> *SBHFrameworkPaths(void) {
     ];
 }
 
-static NSMutableDictionary<NSString *, void *> *SBHHandles(void) {
+static NSMutableDictionary<NSString *, NSValue *> *SBHHandles(void) {
     static NSMutableDictionary *d;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ d = [NSMutableDictionary dictionary]; });
