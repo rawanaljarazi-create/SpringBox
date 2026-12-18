@@ -35,6 +35,7 @@ enum BuiltInApp: String, Codable, CaseIterable, Identifiable {
     case terminal
     case calculator
     case notes
+    case realSB
 
     var id: String { rawValue }
 
@@ -46,6 +47,7 @@ enum BuiltInApp: String, Codable, CaseIterable, Identifiable {
         case .terminal: return "Terminal"
         case .calculator: return "Calculator"
         case .notes: return "Notes"
+        case .realSB: return "Real SB"
         }
     }
 }

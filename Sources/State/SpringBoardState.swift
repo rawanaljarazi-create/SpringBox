@@ -88,6 +88,8 @@ final class SpringBoardState: ObservableObject {
             AppIconItem(id: "real-notes", bundleId: "com.apple.mobilenotes.real", name: "iOS Notes", systemImage: "note.text", colorHex: "F7CE46", secondaryColorHex: "E0A800", action: .urlScheme("mobilenotes:"), badgeCount: 0, page: 1, isDock: false),
             AppIconItem(id: "real-camera", bundleId: "com.apple.camera", name: "Camera", systemImage: "camera.fill", colorHex: "8E8E93", secondaryColorHex: "3A3A3C", action: .urlScheme("camera:"), badgeCount: 0, page: 1, isDock: false),
 
+            AppIconItem(id: "real-sb", bundleId: "com.springbox.realsb", name: "Real SB", systemImage: "square.grid.3x3.square", colorHex: "0A84FF", secondaryColorHex: "5E5CE6", action: .builtIn(.realSB), badgeCount: 0, page: 1, isDock: false),
+
             // Page 2
             AppIconItem(id: "notes-p3", bundleId: "com.apple.mobilenotes.p3", name: "Scratchpad", systemImage: "pencil.and.outline", colorHex: "FBBF24", secondaryColorHex: "B45309", action: .builtIn(.notes), badgeCount: 0, page: 2, isDock: false),
             AppIconItem(id: "calc-p3", bundleId: "com.apple.calculator.p3", name: "Math", systemImage: "function", colorHex: "3F3F46", secondaryColorHex: "EA580C", action: .builtIn(.calculator), badgeCount: 0, page: 2, isDock: false),

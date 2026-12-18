@@ -235,6 +235,8 @@ struct SpringBoardView: View {
             CalculatorAppView()
         case .notes:
             NotesAppView()
+        case .realSB:
+            RealSBHomeView()
         }
     }
 }

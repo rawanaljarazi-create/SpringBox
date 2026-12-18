@@ -25,6 +25,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hashem.SpringBox
         PRODUCT_NAME: SpringBox
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/PrivateRuntime/SpringBox-Bridging-Header.h
         INFOPLIST_FILE: Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: "1.0.0"
