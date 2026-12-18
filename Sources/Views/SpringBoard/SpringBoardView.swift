@@ -29,20 +29,6 @@ struct SpringBoardView: View {
 
             // 2. Main Home Screen
             VStack(spacing: 0) {
-                StatusBarView(
-                    onTapLeft: {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
-                            sb.isLocked = true
-                        }
-                    },
-                    onTapRight: {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                            sb.showControlCenter = true
-                        }
-                    }
-                )
-                .padding(.top, 44)
-
                 // Jiggle Mode Done Pill
                 if sb.isJiggling {
                     HStack {
@@ -103,10 +89,12 @@ struct SpringBoardView: View {
 
                 // Dock
                 dockView
-                    .padding(.horizontal, isFloatingDock ? 26 : 16)
-                    .padding(.bottom, isFloatingDock ? 22 : 14)
+                    .padding(.horizontal, isFloatingDock ? 26 : 14)
+                    .padding(.bottom, isFloatingDock ? 18 : 8)
             }
-            .ignoresSafeArea()
+            // Respect the real top safe area (Dynamic Island / status bar) and bottom
+            // safe area (home indicator). Only the wallpaper is edge-to-edge.
+            .padding(.top, 14)
 
             // 3. Active Built-in App Overlay
             if let app = sb.activeApp {
@@ -144,7 +132,6 @@ struct SpringBoardView: View {
                     .zIndex(50)
             }
         }
-        .statusBarHidden(true)
         .preferredColorScheme(sb.settings.darkModeEnabled ? .dark : .light)
         .gesture(
             DragGesture(minimumDistance: 35)
@@ -176,8 +163,8 @@ struct SpringBoardView: View {
                     AppIconView(item: item, showLabel: true, size: iconSize)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
+            .padding(.horizontal, 24)
+            .padding(.top, 4)
             .padding(.bottom, 24)
         }
     }
@@ -196,9 +183,9 @@ struct SpringBoardView: View {
         .frame(maxWidth: isFloatingDock ? nil : .infinity)
         .background(.ultraThinMaterial)
         .background(Color.white.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: isFloatingDock ? 32 : 28, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: isFloatingDock ? 32 : 34, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: isFloatingDock ? 32 : 28, style: .continuous)
+            RoundedRectangle(cornerRadius: isFloatingDock ? 32 : 34, style: .continuous)
                 .stroke(Color.white.opacity(0.22), lineWidth: 1)
         )
         .shadow(color: .black.opacity(isFloatingDock ? 0.35 : 0.18), radius: isFloatingDock ? 16 : 8, y: 6)

@@ -26,9 +26,6 @@ struct LockScreenView: View {
                 .overlay(Color.black.opacity(0.18))
 
             VStack(spacing: 0) {
-                StatusBarView(onTapLeft: {}, onTapRight: {})
-                    .padding(.top, 44)
-
                 // Lock icon + Clock
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     VStack(alignment: clockStyle == .jellyfish ? .leading : .center, spacing: 6) {
@@ -54,7 +51,7 @@ struct LockScreenView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: clockStyle == .jellyfish ? .leading : .center)
                     .padding(.horizontal, 30)
-                    .padding(.top, 36)
+                    .padding(.top, 28)
                 }
 
                 // Sample SpringBox Notification Pill
@@ -157,7 +154,7 @@ struct LockScreenView: View {
                     }
                 }
         )
-        .ignoresSafeArea()
+        // Keep lock screen content inside the safe areas; the wallpaper stays edge-to-edge.
     }
 
     private var clockFont: Font {

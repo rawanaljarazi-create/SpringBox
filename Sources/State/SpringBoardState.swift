@@ -61,8 +61,8 @@ final class SpringBoardState: ObservableObject {
             AppIconItem(id: "filza", bundleId: "com.tigisoftware.Filza", name: "Filza", systemImage: "folder.fill", colorHex: "3B82F6", secondaryColorHex: "1D4ED8", action: .builtIn(.filza), badgeCount: 0, page: 0, isDock: true),
             AppIconItem(id: "settings", bundleId: "com.apple.Preferences", name: "Settings", systemImage: "gearshape.fill", colorHex: "64748B", secondaryColorHex: "334155", action: .builtIn(.settings), badgeCount: 1, page: 0, isDock: true),
             AppIconItem(id: "terminal", bundleId: "com.springbox.terminal", name: "Terminal", systemImage: "terminal.fill", colorHex: "18181B", secondaryColorHex: "27272A", action: .builtIn(.terminal), badgeCount: 0, page: 0, isDock: true),
-            AppIconItem(id: "safari", bundleId: "com.apple.mobilesafari", name: "Safari", systemImage: "safari.fill", colorHex: "0EA5E9", secondaryColorHex: "0369A1", action: .urlScheme("https://apple.com"), badgeCount: 0, page: 0, isDock: true),
-            AppIconItem(id: "notes", bundleId: "com.apple.mobilenotes", name: "Notes", systemImage: "note.text", colorHex: "F59E0B", secondaryColorHex: "D97706", action: .builtIn(.notes), badgeCount: 0, page: 0, isDock: true),
+            AppIconItem(id: "safari", bundleId: "com.apple.mobilesafari", name: "Safari", systemImage: "safari.fill", colorHex: "0EA5E9", secondaryColorHex: "0369A1", action: .urlScheme("https://apple.com"), badgeCount: 0, page: 0, isDock: false),
+            AppIconItem(id: "notes", bundleId: "com.apple.mobilenotes", name: "Notes", systemImage: "note.text", colorHex: "F59E0B", secondaryColorHex: "D97706", action: .builtIn(.notes), badgeCount: 0, page: 0, isDock: false),
 
             AppIconItem(id: "calculator", bundleId: "com.apple.calculator", name: "Calculator", systemImage: "plus.forwardslash.minus", colorHex: "27272A", secondaryColorHex: "F97316", action: .builtIn(.calculator), badgeCount: 0, page: 0, isDock: false),
             AppIconItem(id: "youtube", bundleId: "com.google.ios.youtube", name: "YouTube", systemImage: "play.rectangle.fill", colorHex: "EF4444", secondaryColorHex: "B91C1C", action: .urlScheme("youtube://"), badgeCount: 3, page: 0, isDock: false),
@@ -80,6 +80,13 @@ final class SpringBoardState: ObservableObject {
             AppIconItem(id: "sileo-page2", bundleId: "org.coolstar.sileo.alt", name: "Repos", systemImage: "globe.badge.chevron.backward", colorHex: "14B8A6", secondaryColorHex: "0F766E", action: .builtIn(.sileo), badgeCount: 0, page: 1, isDock: false),
             AppIconItem(id: "filza-page2", bundleId: "com.tigisoftware.Filza.alt", name: "Container", systemImage: "internaldrive.fill", colorHex: "2563EB", secondaryColorHex: "1E40AF", action: .builtIn(.filza), badgeCount: 0, page: 1, isDock: false),
             AppIconItem(id: "terminal-page2", bundleId: "com.springbox.terminal.alt", name: "NewTerm", systemImage: "chevron.left.forwardslash.chevron.right", colorHex: "111827", secondaryColorHex: "059669", action: .builtIn(.terminal), badgeCount: 0, page: 1, isDock: false),
+            // Real iPhone apps (opened through their URL schemes)
+            AppIconItem(id: "real-messages", bundleId: "com.apple.MobileSMS", name: "Messages", systemImage: "message.fill", colorHex: "34C759", secondaryColorHex: "248A3D", action: .urlScheme("sms:"), badgeCount: 0, page: 1, isDock: false),
+            AppIconItem(id: "real-phone", bundleId: "com.apple.mobilephone", name: "Phone", systemImage: "phone.fill", colorHex: "34C759", secondaryColorHex: "248A3D", action: .urlScheme("tel:"), badgeCount: 0, page: 1, isDock: false),
+            AppIconItem(id: "real-mail", bundleId: "com.apple.mobilemail", name: "Mail", systemImage: "envelope.fill", colorHex: "1D8BF1", secondaryColorHex: "0A5DC2", action: .urlScheme("mailto:"), badgeCount: 0, page: 1, isDock: false),
+            AppIconItem(id: "real-calendar", bundleId: "com.apple.mobilecal", name: "Calendar", systemImage: "calendar", colorHex: "FFFFFF", secondaryColorHex: "F2F2F7", action: .urlScheme("calshow:"), badgeCount: 0, page: 1, isDock: false),
+            AppIconItem(id: "real-notes", bundleId: "com.apple.mobilenotes.real", name: "iOS Notes", systemImage: "note.text", colorHex: "F7CE46", secondaryColorHex: "E0A800", action: .urlScheme("mobilenotes:"), badgeCount: 0, page: 1, isDock: false),
+            AppIconItem(id: "real-camera", bundleId: "com.apple.camera", name: "Camera", systemImage: "camera.fill", colorHex: "8E8E93", secondaryColorHex: "3A3A3C", action: .urlScheme("camera:"), badgeCount: 0, page: 1, isDock: false),
 
             // Page 2
             AppIconItem(id: "notes-p3", bundleId: "com.apple.mobilenotes.p3", name: "Scratchpad", systemImage: "pencil.and.outline", colorHex: "FBBF24", secondaryColorHex: "B45309", action: .builtIn(.notes), badgeCount: 0, page: 2, isDock: false),

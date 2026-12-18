@@ -10,7 +10,7 @@ struct SpringBoxApp: App {
             SpringBoardView()
                 .environmentObject(springBoard)
                 .environmentObject(sileo)
-                .statusBarHidden(true)
+                .statusBarHidden(false)
         }
     }
 }
