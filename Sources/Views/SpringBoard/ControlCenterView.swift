@@ -169,7 +169,7 @@ struct ControlCenterView: View {
                             }
                             .foregroundColor(.white)
                             .padding(.horizontal, 14)
-                            .frame(maxWidth: .infinity, height: 68)
+                            .frame(maxWidth: .infinity, minHeight: 68, maxHeight: 68)
                             .background(moduleBG)
                             .background(.ultraThinMaterial)
                             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -190,7 +190,7 @@ struct ControlCenterView: View {
                                         .font(.system(size: 11, weight: .semibold))
                                 }
                                 .foregroundColor(.white)
-                                .frame(maxWidth: .infinity, height: 68)
+                                .frame(maxWidth: .infinity, minHeight: 68, maxHeight: 68)
                                 .background(moduleBG)
                                 .background(.ultraThinMaterial)
                                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -206,7 +206,7 @@ struct ControlCenterView: View {
                                         .font(.system(size: 11, weight: .semibold))
                                 }
                                 .foregroundColor(.white)
-                                .frame(maxWidth: .infinity, height: 68)
+                                .frame(maxWidth: .infinity, minHeight: 68, maxHeight: 68)
                                 .background(tintColor.opacity(0.78))
                                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                             }

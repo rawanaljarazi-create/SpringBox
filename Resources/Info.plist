@@ -64,6 +64,11 @@
     <string>shortcuts</string>
     <string>filza</string>
     <string>sileo</string>
+    <string>sms</string>
+    <string>tel</string>
+    <string>mailto</string>
+    <string>calshow</string>
+    <string>prefs</string>
     <string>https</string>
     <string>http</string>
   </array>
