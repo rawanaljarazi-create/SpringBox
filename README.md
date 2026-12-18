@@ -16,3 +16,28 @@ xcodebuild -project SpringBox.xcodeproj -scheme SpringBox -configuration Release
 mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/SpringBox.app Payload/
 zip -r -9 SpringBox.ipa Payload
 ```
+
+## Building on Linux with xtool (no Mac / no Xcode needed)
+
+The repo is also an [xtool](https://github.com/xtool-org/xtool) SwiftPM project (`Package.swift` + `xtool.yml`).
+`project.yml` is kept unchanged, so the XcodeGen/Xcode build above still works.
+
+1. Install Swift for Linux (e.g. via [swiftly](https://www.swift.org/install/linux/)) and xtool:
+   ```bash
+   curl -sSL -o xtool.AppImage https://github.com/xtool-org/xtool/releases/latest/download/xtool-x86_64.AppImage
+   chmod +x xtool.AppImage && sudo mv xtool.AppImage /usr/local/bin/xtool
+   ```
+2. One-time: download `Xcode.xip` from <https://developer.apple.com/download/all/?q=Xcode> (free Apple ID login) and install the Darwin SDK:
+   ```bash
+   xtool sdk install /path/to/Xcode.xip
+   ```
+3. Build the unsigned IPA:
+   ```bash
+   xtool dev build --ipa -c release
+   # output: xtool/SpringBox.ipa
+   ```
+
+Notes:
+- `Resources/Info.plist` uses literal values instead of Xcode build-setting variables (`$(PRODUCT_NAME)` etc.), because xtool copies the plist as-is. Xcode builds are unaffected.
+- xtool does not compile asset catalogs, so the app icon comes from `iconPath` in `xtool.yml` (copied in as `AppIcon.png`).
+- Bundle ID: `com.hashem.SpringBox`.
