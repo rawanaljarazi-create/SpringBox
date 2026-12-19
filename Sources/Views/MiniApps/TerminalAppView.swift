@@ -44,7 +44,7 @@ final class SwiftTermController: ObservableObject, TerminalViewDelegate {
         feedLine("Type \u{1B}[1mhelp\u{1B}[0m, \u{1B}[1msbprobe\u{1B}[0m, \u{1B}[1mdpkg -l\u{1B}[0m, or \u{1B}[1mls -la\u{1B}[0m.")
         feedPrompt()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            terminalView.becomeFirstResponder()
+            _ = terminalView.becomeFirstResponder()
         }
     }
 

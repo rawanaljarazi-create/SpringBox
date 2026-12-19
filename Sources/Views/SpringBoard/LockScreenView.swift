@@ -174,3 +174,20 @@ struct LockScreenView: View {
         df.dateFormat = "EEEE, MMMM d"
         return df.string(from: d)
     }
+
+    private func toggleTorch() {
+        guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else {
+            torchOn.toggle()
+            return
+        }
+        try? device.lockForConfiguration()
+        if torchOn {
+            device.torchMode = .off
+            torchOn = false
+        } else {
+            try? device.setTorchModeOn(level: 0.7)
+            torchOn = true
+        }
+        device.unlockForConfiguration()
+    }
+}
