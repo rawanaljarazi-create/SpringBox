@@ -299,3 +299,15 @@ final class SpringBoardState: ObservableObject {
         isJiggling = false
         withAnimation(.easeIn(duration: 0.18)) {
             isRespringing = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.15) {
+            self.activeApp = nil
+            self.availableThemes = ContainerManager.shared.discoverThemes(installed: self.installedPackages)
+            self.guestApps = IPAContainerManager.shared.loadGuestApps()
+            self.apps = SpringBoardState.mergedApps(guestApps: self.guestApps)
+            withAnimation(.easeOut(duration: 0.25)) {
+                self.isRespringing = false
+            }
+        }
+    }
+}
