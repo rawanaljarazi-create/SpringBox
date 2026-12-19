@@ -63,8 +63,9 @@ final class SpringBoardState: ObservableObject {
         }
         DarwinFS.shared.writeDebianDpkgStatus(installed: installed)
         self.installedPackages = installed
-        self.guestApps = IPAContainerManager.shared.loadGuestApps()
-        self.apps = SpringBoardState.mergedApps(guestApps: self.guestApps)
+        let loadedGuests = IPAContainerManager.shared.loadGuestApps()
+        self.guestApps = loadedGuests
+        self.apps = SpringBoardState.mergedApps(guestApps: loadedGuests)
         self.availableThemes = cm.discoverThemes(installed: installed)
     }
 
@@ -298,13 +299,3 @@ final class SpringBoardState: ObservableObject {
         isJiggling = false
         withAnimation(.easeIn(duration: 0.18)) {
             isRespringing = true
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
-            self.activeApp = nil
-            self.availableThemes = ContainerManager.shared.discoverThemes(installed: self.installedPackages)
-            withAnimation(.easeOut(duration: 0.35)) {
-                self.isRespringing = false
-            }
-        }
-    }
-}

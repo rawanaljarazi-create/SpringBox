@@ -247,7 +247,8 @@ final class IPAContainerManager {
         defer { inflateEnd(&stream) }
 
         var output = Data(capacity: max(expectedSize, 4096))
-        var outBuf = [UInt8](repeating: 0, count: 65536)
+        let chunkSize = 65536
+        var outBuf = [UInt8](repeating: 0, count: chunkSize)
 
         let ret: Int32 = input.withUnsafeBytes { rawIn in
             guard let base = rawIn.bindMemory(to: Bytef.self).baseAddress else { return Z_DATA_ERROR }
@@ -261,9 +262,9 @@ final class IPAContainerManager {
                         return
                     }
                     stream.next_out = outPtr
-                    stream.avail_out = uInt(outBuf.count)
+                    stream.avail_out = uInt(chunkSize)
                     r = inflate(&stream, Z_NO_FLUSH)
-                    let produced = outBuf.count - Int(stream.avail_out)
+                    let produced = chunkSize - Int(stream.avail_out)
                     if produced > 0 { output.append(outPtr, count: produced) }
                 }
             }
