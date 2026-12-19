@@ -4,6 +4,7 @@ import UIKit
 struct SpringBoardView: View {
     @EnvironmentObject var sb: SpringBoardState
     @EnvironmentObject var sileo: SileoStore
+    @State private var showSpotlight = false
 
     private var gridColumns: Int {
         if sb.isTweakInstalled("com.springbox.tweak.atria") && sb.settings.atriaEnabled {
@@ -45,9 +46,6 @@ struct SpringBoardView: View {
                 // Jiggle Mode Done Pill
                 if sb.isJiggling {
                     HStack {
-                        Text("Real SBIconView Wiggle • Tap − to hide")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(.white.opacity(0.88))
                         Spacer()
                         Button {
                             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
@@ -98,14 +96,35 @@ struct SpringBoardView: View {
                             .frame(width: 7, height: 7)
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+
+                // iOS "Search" glass pill
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { showSpotlight = true }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Search")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundColor(.white.opacity(0.92))
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(.ultraThinMaterial)
+                    .background(Color.white.opacity(0.10))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 10)
 
                 // Real SBFloatingDockPlatterView Dock
                 dockView
-                    .padding(.horizontal, isFloatingDock ? 24 : 14)
-                    .padding(.bottom, isFloatingDock ? 14 : 6)
+                    .padding(.horizontal, isFloatingDock ? 28 : 10)
+                    .padding(.bottom, isFloatingDock ? 12 : 8)
             }
-            .padding(.top, 12)
+            .padding(.top, 16)
 
             // 3. Active Built-in App Overlay (respects safe areas; swipe-up bar pinned at real bottom edge)
             if let app = sb.activeApp {
@@ -122,6 +141,13 @@ struct SpringBoardView: View {
                     removal: .scale(scale: 0.92).combined(with: .opacity)
                 ))
                 .zIndex(20)
+            }
+
+            // 3b. Spotlight search
+            if showSpotlight {
+                SpotlightSearchView(isPresented: $showSpotlight)
+                    .transition(.opacity)
+                    .zIndex(25)
             }
 
             // 4. Control Center Overlay
@@ -174,7 +200,9 @@ struct SpringBoardView: View {
 
     private func realIconTile(item: AppIconItem, size: CGFloat, showLabel: Bool) -> some View {
         let labelVisible = showLabel && !noLabelsActive
-        let cornerRadius = max(6, min(size / 2, CGFloat(sb.settings.iconCornerRadius) * (size / 60.0)))
+        let cornerRadius: CGFloat = (sb.isTweakInstalled("com.springbox.tweak.atria") && sb.settings.atriaEnabled)
+            ? max(6, min(size / 2, CGFloat(sb.settings.iconCornerRadius) * (size / 60.0)))
+            : size * 0.2237
         let art = IconArtworkRenderer.renderIcon(
             item: item,
             size: size,
@@ -194,7 +222,7 @@ struct SpringBoardView: View {
             }
         }
 
-        return RealSBIconViewRepresentable(
+        return RealSBIconTile(
             item: item,
             size: size,
             showLabel: labelVisible,
@@ -223,29 +251,30 @@ struct SpringBoardView: View {
     private func homePage(_ page: Int) -> some View {
         let items = sb.appsForPage(page)
         let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: gridColumns)
-        let iconSize: CGFloat = gridColumns >= 5 ? 52 : (gridColumns == 3 ? 66 : 60)
+        let iconSize: CGFloat = gridColumns >= 5 ? 54 : (gridColumns == 3 ? 68 : 63)
 
         return ScrollView(.vertical, showsIndicators: false) {
-            LazyVGrid(columns: cols, spacing: 18) {
+            LazyVGrid(columns: cols, spacing: 22) {
                 ForEach(items) { item in
                     realIconTile(item: item, size: iconSize, showLabel: true)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 4)
+            .padding(.horizontal, 22)
+            .padding(.top, 6)
             .padding(.bottom, 20)
         }
     }
 
     private var dockView: some View {
         let dockItems = sb.dockApps
-        let dockIconSize: CGFloat = dockItems.count >= 6 ? 48 : (dockItems.count == 5 ? 54 : 60)
-        let dockRadius: CGFloat = isFloatingDock ? 32 : 34
+        let dockIconSize: CGFloat = dockItems.count >= 6 ? 50 : (dockItems.count == 5 ? 56 : 62)
+        let dockRadius: CGFloat = isFloatingDock ? 34 : 38
 
         return ZStack {
             // Real Apple SBFloatingDockPlatterView with translucent frosted glass
             RealSBDockPlatterView(cornerRadius: dockRadius, floatingStyle: isFloatingDock)
-                .frame(height: dockIconSize + 24)
+                .frame(height: dockIconSize + 26)
+                .allowsHitTesting(false)
 
             HStack(spacing: dockItems.count >= 5 ? 6 : 12) {
                 ForEach(dockItems) { item in
@@ -351,5 +380,114 @@ struct CylinderPageModifier: ViewModifier {
                 .scaleEffect(max(0.15, 1.0 - abs(clamped) * 0.85))
                 .opacity(max(0.0, 1.0 - abs(Double(clamped)) * 0.9))
         }
+    }
+}
+
+// MARK: - Spotlight Search (iOS Search pill)
+
+struct SpotlightSearchView: View {
+    @EnvironmentObject var sb: SpringBoardState
+    @Binding var isPresented: Bool
+    @State private var query = ""
+    @FocusState private var focused: Bool
+
+    private var results: [AppIconItem] {
+        let visible = sb.apps.filter { !$0.isHidden }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return Array(visible.prefix(8)) }
+        return visible.filter { $0.name.lowercased().contains(q) || $0.bundleId.lowercased().contains(q) }
+    }
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea()
+                .onTapGesture { close() }
+
+            VStack(spacing: 14) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.white.opacity(0.7))
+                    TextField("Search", text: $query)
+                        .foregroundColor(.white)
+                        .focused($focused)
+                        .submitLabel(.go)
+                        .onSubmit {
+                            if let first = results.first { open(first) }
+                        }
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(Color.white.opacity(0.16))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 16)
+
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(results) { item in
+                            Button { open(item) } label: {
+                                HStack(spacing: 12) {
+                                    Image(uiImage: IconArtworkRenderer.renderIcon(
+                                        item: item,
+                                        size: 40,
+                                        themeId: sb.settings.activeThemeId,
+                                        snowboardEnabled: sb.isTweakInstalled("com.springbox.tweak.snowboard") && sb.settings.snowboardEnabled,
+                                        availableThemes: sb.availableThemes
+                                    ))
+                                    .resizable()
+                                    .frame(width: 40, height: 40)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.name)
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                        Text(item.bundleId)
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.white.opacity(0.55))
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if results.isEmpty {
+                            Text("No Results")
+                                .foregroundColor(.white.opacity(0.7))
+                                .padding(.top, 30)
+                        }
+                    }
+                    .background(Color.black.opacity(0.22))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 16)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 12)
+        }
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { focused = true }
+        }
+    }
+
+    private func open(_ item: AppIconItem) {
+        close()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            sb.launch(item)
+        }
+    }
+
+    private func close() {
+        focused = false
+        withAnimation(.easeOut(duration: 0.18)) { isPresented = false }
     }
 }

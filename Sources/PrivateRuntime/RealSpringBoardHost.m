@@ -109,6 +109,21 @@ static const void *kSBBoxIconStateKey = &kSBBoxIconStateKey;
 static const NSInteger kSBBoxGlassBackdropTag = 770127;
 static const NSInteger kSBBoxGlassTintTag = 770128;
 
+/// SBIconView installs its own tap / long-press / context-menu interactions that expect a live
+/// SBIconController. Inside the sandbox they recognise the touch and cancel ancestor recognizers,
+/// so hosted icons never delivered taps. Disable interaction on SBIconView and every subview so it
+/// only renders; SwiftUI owns tap, press-down and long-press.
+static void SBBoxDisableInteractionRecursively(UIView *view) {
+    if (!view) return;
+    view.userInteractionEnabled = NO;
+    for (UIGestureRecognizer *gr in [view.gestureRecognizers copy]) {
+        gr.enabled = NO;
+    }
+    for (UIView *sub in view.subviews) {
+        SBBoxDisableInteractionRecursively(sub);
+    }
+}
+
 @implementation RealSpringBoardHost
 
 + (BOOL)ensureFrameworksLoaded {
@@ -178,6 +193,7 @@ static const NSInteger kSBBoxGlassTintTag = 770128;
     UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, totalWidth, totalHeight)];
     container.backgroundColor = [UIColor clearColor];
     container.clipsToBounds = NO;
+    container.userInteractionEnabled = NO;
 
     SBBoxIconContainerState *state = [SBBoxIconContainerState new];
     state.onTap = onTap;
@@ -316,6 +332,7 @@ static const NSInteger kSBBoxGlassTintTag = 770128;
             artOverlay.userInteractionEnabled = NO;
             [hostedSBIcon addSubview:artOverlay];
             state.fallbackImageView = artOverlay;
+            SBBoxDisableInteractionRecursively(hostedSBIcon);
         }
     } @catch (NSException *ex) {
         hostedSBIcon = nil;
@@ -366,17 +383,12 @@ static const NSInteger kSBBoxGlassTintTag = 770128;
     [hideBtn setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
     hideBtn.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightBold];
     [hideBtn addTarget:state action:@selector(handleHideTapped:) forControlEvents:UIControlEventTouchUpInside];
-    hideBtn.hidden = !(editing && onHide != nil);
+    hideBtn.hidden = YES;
+    hideBtn.userInteractionEnabled = NO;
     [container addSubview:hideBtn];
     state.hideButton = hideBtn;
 
-    // Gestures directly on the container/SBIconView
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:state action:@selector(handleTap:)];
-    [container addGestureRecognizer:tap];
-
-    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:state action:@selector(handleLongPress:)];
-    lp.minimumPressDuration = 0.45;
-    [container addGestureRecognizer:lp];
+    // Touch handling lives in SwiftUI (Button + simultaneous long-press) so page swipes keep working.
 
     [self updateHostedIconView:container
                    displayName:displayName
@@ -440,7 +452,9 @@ static const NSInteger kSBBoxGlassTintTag = 770128;
         state.sbIconView.frame = CGRectMake(iconX, 0, iconSize, iconSize);
         state.sbIconView.layer.cornerRadius = cornerRadius;
         state.sbIconView.layer.cornerCurve = kCACornerCurveContinuous;
+        SBBoxDisableInteractionRecursively(state.sbIconView);
     }
+    containerView.userInteractionEnabled = NO;
 
     if (state.fallbackImageView) {
         state.fallbackImageView.image = image;
@@ -501,6 +515,7 @@ static const NSInteger kSBBoxGlassTintTag = 770128;
     platter.backgroundColor = [UIColor clearColor];
     platter.opaque = NO;
     platter.clipsToBounds = YES;
+    platter.userInteractionEnabled = NO;
     for (UIView *sub in platter.subviews) {
         if (![sub isKindOfClass:[UIImageView class]]) {
             sub.backgroundColor = [UIColor clearColor];

@@ -10,12 +10,47 @@ struct WallpaperView: View {
                     .resizable()
                     .scaledToFill()
                     .ignoresSafeArea()
+            } else if sb.settings.wallpaperId == "sequoia" {
+                iosDefaultWallpaper
             } else {
                 let preset = WallpaperPreset.all.first(where: { $0.id == sb.settings.wallpaperId }) ?? WallpaperPreset.all[0]
                 proceduralWallpaper(preset)
             }
         }
         .ignoresSafeArea()
+    }
+
+    /// Deep blue / indigo iOS-style default wallpaper.
+    private var iosDefaultWallpaper: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(hex: "0B1B4B"), Color(hex: "16357A"), Color(hex: "2B1E6B"), Color(hex: "0A0F2E")],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            Ellipse()
+                .fill(Color(hex: "3E7BFA").opacity(0.55))
+                .frame(width: 520, height: 360)
+                .blur(radius: 90)
+                .rotationEffect(.degrees(-28))
+                .offset(x: -60, y: -180)
+            Ellipse()
+                .fill(Color(hex: "7A5CFF").opacity(0.42))
+                .frame(width: 460, height: 320)
+                .blur(radius: 100)
+                .rotationEffect(.degrees(24))
+                .offset(x: 120, y: 120)
+            Ellipse()
+                .fill(Color(hex: "1FB6D6").opacity(0.28))
+                .frame(width: 380, height: 260)
+                .blur(radius: 90)
+                .offset(x: -140, y: 300)
+            LinearGradient(
+                colors: [Color.white.opacity(0.06), Color.clear, Color.black.opacity(0.18)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
     }
 
     @ViewBuilder
@@ -41,18 +76,6 @@ struct WallpaperView: View {
                 startRadius: 10,
                 endRadius: 360
             )
-
-            Circle()
-                .fill(Color(hex: preset.accent).opacity(0.32))
-                .frame(width: 300, height: 300)
-                .blur(radius: 70)
-                .offset(x: 90, y: -140)
-
-            Circle()
-                .fill(cols[2].opacity(0.35))
-                .frame(width: 280, height: 280)
-                .blur(radius: 80)
-                .offset(x: -110, y: 180)
         }
     }
 }
