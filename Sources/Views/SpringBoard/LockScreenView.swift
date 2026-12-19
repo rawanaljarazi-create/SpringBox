@@ -125,9 +125,6 @@ struct LockScreenView: View {
                     Text("Swipe up to unlock")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(.white.opacity(0.8))
-                    Capsule()
-                        .fill(Color.white.opacity(0.85))
-                        .frame(width: 136, height: 5)
                 }
                 .padding(.bottom, 14)
             }
@@ -177,20 +174,3 @@ struct LockScreenView: View {
         df.dateFormat = "EEEE, MMMM d"
         return df.string(from: d)
     }
-
-    private func toggleTorch() {
-        guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else {
-            torchOn.toggle()
-            return
-        }
-        try? device.lockForConfiguration()
-        if torchOn {
-            device.torchMode = .off
-            torchOn = false
-        } else {
-            try? device.setTorchModeOn(level: 0.7)
-            torchOn = true
-        }
-        device.unlockForConfiguration()
-    }
-}

@@ -55,6 +55,7 @@ enum BuiltInApp: String, Codable, CaseIterable, Identifiable {
 enum AppLaunchAction: Codable, Equatable {
     case builtIn(BuiltInApp)
     case urlScheme(String)
+    case guestApp(String)
 }
 
 struct AppIconItem: Identifiable, Codable, Equatable {
@@ -69,6 +70,7 @@ struct AppIconItem: Identifiable, Codable, Equatable {
     var page: Int
     var isDock: Bool
     var isHidden: Bool = false
+    var customIconPath: String? = nil
 }
 
 // MARK: - Tweak Enums

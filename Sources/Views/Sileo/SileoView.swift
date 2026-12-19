@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SileoView: View {
     @EnvironmentObject var sb: SpringBoardState
@@ -10,6 +11,9 @@ struct SileoView: View {
     @State private var showAddSourceSheet: Bool = false
     @State private var searchQuery: String = ""
     @State private var selectedSourceForBrowse: APTSource? = nil
+    @State private var showDebImporter: Bool = false
+    @State private var showIpaImporter: Bool = false
+    @State private var importAlertMessage: String? = nil
 
     private let sileoTeal = Color(hex: "2CB1BC")
 
@@ -392,6 +396,50 @@ struct SileoView: View {
                 }
             }
             .navigationTitle("Packages")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { showDebImporter = true } label: {
+                            Label("Import .deb Package", systemImage: "shippingbox.badge.plus")
+                        }
+                        Button { showIpaImporter = true } label: {
+                            Label("Import .ipa App (LiveContainer)", systemImage: "app.badge.plus")
+                        }
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .foregroundColor(sileoTeal)
+                    }
+                }
+            }
+            .fileImporter(isPresented: $showDebImporter, allowedContentTypes: [.data, .item]) { result in
+                if case .success(let url) = result {
+                    do {
+                        let rec = try sb.importLocalDeb(at: url)
+                        importAlertMessage = "Installed \(rec.name) (\(rec.version)) into /var/jb. Respring to apply."
+                    } catch {
+                        importAlertMessage = "Failed to import .deb: \(error.localizedDescription)"
+                    }
+                }
+            }
+            .fileImporter(isPresented: $showIpaImporter, allowedContentTypes: [.data, .item]) { result in
+                if case .success(let url) = result {
+                    do {
+                        let rec = try sb.importGuestIPA(at: url)
+                        importAlertMessage = "Imported \(rec.displayName) (\(rec.bundleId)) & patched arm64 Mach-O! Added to real SpringBoardHome Page 2."
+                    } catch {
+                        importAlertMessage = "Failed to import .ipa: \(error.localizedDescription)"
+                    }
+                }
+            }
+            .alert("SpringBox Package Import", isPresented: Binding(get: { importAlertMessage != nil }, set: { if !$0 { importAlertMessage = nil } })) {
+                Button("Respring") {
+                    importAlertMessage = nil
+                    sb.respring()
+                }
+                Button("OK", role: .cancel) { importAlertMessage = nil }
+            } message: {
+                Text(importAlertMessage ?? "")
+            }
         }
     }
 
@@ -498,302 +546,3 @@ struct PackageDetailSheet: View {
                                 .padding(.vertical, 13)
                                 .background(Color.red)
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                    } else {
-                        Button {
-                            sileo.enqueueInstall(package)
-                            dismiss()
-                        } label: {
-                            Text("GET  •  Queue Install")
-                                .font(.headline)
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                                .background(sileoTeal)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                    }
-
-                    Divider()
-
-                    Text("Description")
-                        .font(.headline)
-                    Text(package.description)
-                        .font(.body)
-                        .foregroundColor(.primary.opacity(0.9))
-
-                    Divider()
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Package Information").font(.headline)
-                        infoRow("Identifier", package.packageId)
-                        infoRow("Version", package.version)
-                        infoRow("Architecture", package.architecture)
-                        infoRow("Source", package.sourceName)
-                        if package.size > 0 {
-                            infoRow("Size", ByteCountFormatter.string(fromByteCount: package.size, countStyle: .file))
-                        }
-                        if let deps = package.depends, !deps.isEmpty {
-                            infoRow("Depends", deps)
-                        }
-                    }
-                }
-                .padding(20)
-            }
-            .navigationTitle("Depiction")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { dismiss() }
-                }
-            }
-        }
-    }
-
-    private func infoRow(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .top) {
-            Text(label)
-                .font(.caption.bold())
-                .foregroundColor(.secondary)
-                .frame(width: 96, alignment: .leading)
-            Text(value)
-                .font(.caption)
-                .foregroundColor(.primary)
-            Spacer()
-        }
-    }
-}
-
-// MARK: - Add Source Sheet
-struct AddSourceSheetView: View {
-    @EnvironmentObject var sileo: SileoStore
-    @Environment(\.dismiss) var dismiss
-    @State private var urlText = "https://"
-    @State private var suiteText = "./"
-    @State private var compText = ""
-    @State private var isAdding = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("APT Repository URL") {
-                    TextField("https://repo.example.com/", text: $urlText)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled(true)
-                }
-                Section("Optional Dist Layout (leave ./ for flat repos)") {
-                    TextField("Suite (default ./)", text: $suiteText)
-                        .textInputAutocapitalization(.never)
-                    TextField("Component (e.g. main)", text: $compText)
-                        .textInputAutocapitalization(.never)
-                }
-                Section {
-                    Button {
-                        isAdding = true
-                        Task {
-                            await sileo.addSource(urlString: urlText, suite: suiteText, components: compText)
-                            isAdding = false
-                            dismiss()
-                        }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if isAdding {
-                                ProgressView()
-                            } else {
-                                Text("Add Source & Refresh").bold()
-                            }
-                            Spacer()
-                        }
-                    }
-                    .disabled(urlText.trimmingCharacters(in: .whitespaces).count < 8 || isAdding)
-                }
-            }
-            .navigationTitle("Add APT Source")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Source Packages Sheet
-struct SourcePackagesSheet: View {
-    @EnvironmentObject var sileo: SileoStore
-    @Environment(\.dismiss) var dismiss
-    let source: APTSource
-    let onSelect: (APTPackage) -> Void
-
-    @State private var filterText = ""
-
-    var body: some View {
-        let pkgs = sileo.packages(for: source).filter {
-            filterText.isEmpty ||
-            $0.name.localizedCaseInsensitiveContains(filterText) ||
-            $0.packageId.localizedCaseInsensitiveContains(filterText)
-        }
-
-        NavigationStack {
-            List {
-                if pkgs.isEmpty {
-                    VStack(spacing: 10) {
-                        Text("No packages loaded yet.")
-                            .font(.headline)
-                        Button("Refresh Repository") {
-                            Task { await sileo.refreshSource(source) }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                } else {
-                    ForEach(pkgs.prefix(250)) { pkg in
-                        Button {
-                            onSelect(pkg)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(pkg.name).font(.system(size: 15, weight: .semibold)).foregroundColor(.primary)
-                                Text("\(pkg.section) • v\(pkg.version)").font(.caption).foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-            .searchable(text: $filterText, prompt: "Filter \(source.name)...")
-            .navigationTitle(source.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Live Queue Terminal Sheet
-struct QueueSheetView: View {
-    @EnvironmentObject var sb: SpringBoardState
-    @EnvironmentObject var sileo: SileoStore
-    @Environment(\.dismiss) var dismiss
-
-    private let sileoTeal = Color(hex: "2CB1BC")
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 14) {
-                if !sileo.queue.isEmpty && !sileo.isProcessingQueue {
-                    List {
-                        Section("Pending Operations (\(sileo.queue.count))") {
-                            ForEach(sileo.queue) { action in
-                                HStack {
-                                    switch action {
-                                    case .install(let p):
-                                        Image(systemName: "arrow.down.circle.fill").foregroundColor(sileoTeal)
-                                        VStack(alignment: .leading) {
-                                            Text("Install \(p.name)").font(.subheadline.bold())
-                                            Text(p.packageId).font(.caption).foregroundColor(.secondary)
-                                        }
-                                    case .remove(let r):
-                                        Image(systemName: "trash.circle.fill").foregroundColor(.red)
-                                        VStack(alignment: .leading) {
-                                            Text("Remove \(r.name)").font(.subheadline.bold())
-                                            Text(r.packageId).font(.caption).foregroundColor(.secondary)
-                                        }
-                                    }
-                                    Spacer()
-                                }
-                            }
-                            .onDelete { idxSet in
-                                for i in idxSet {
-                                    sileo.removeFromQueue(sileo.queue[i])
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Live Terminal Log Output
-                if !sileo.queueLogs.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ProgressView(value: sileo.queueProgress)
-                            .tint(sileoTeal)
-                            .padding(.horizontal)
-
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 4) {
-                                ForEach(Array(sileo.queueLogs.enumerated()), id: \.offset) { _, line in
-                                    Text(line)
-                                        .font(.system(size: 12, design: .monospaced))
-                                        .foregroundColor(line.contains("[ERR]") ? .red : (line.contains("[OK]") ? .green : .white.opacity(0.9)))
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
-                            .padding(12)
-                        }
-                        .background(Color.black.opacity(0.92))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .padding(.horizontal)
-                    }
-                }
-
-                Spacer(minLength: 8)
-
-                // Action Buttons
-                VStack(spacing: 10) {
-                    if !sileo.queue.isEmpty && !sileo.isProcessingQueue {
-                        Button {
-                            Task { await sileo.executeQueue(springBoard: sb) }
-                        } label: {
-                            Text("Confirm (\(sileo.queue.count))")
-                                .font(.headline)
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(sileoTeal)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                    }
-
-                    if sileo.queueDone {
-                        Button {
-                            sileo.clearQueue()
-                            dismiss()
-                            sb.respring()
-                        } label: {
-                            Label("Restart SpringBoard", systemImage: "arrow.clockwise")
-                                .font(.headline)
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(sileoTeal)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 16)
-            }
-            .navigationTitle("Queue")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if !sileo.isProcessingQueue {
-                        Button("Clear") {
-                            sileo.clearQueue()
-                            dismiss()
-                        }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .disabled(sileo.isProcessingQueue)
-                }
-            }
-        }
-    }
-}

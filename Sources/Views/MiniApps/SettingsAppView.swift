@@ -1,11 +1,14 @@
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 
 struct SettingsAppView: View {
     @EnvironmentObject var sb: SpringBoardState
     @EnvironmentObject var sileo: SileoStore
 
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var showIpaPicker: Bool = false
+    @State private var ipaImportNotice: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -22,14 +25,62 @@ struct SettingsAppView: View {
                                 .foregroundColor(.white)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("SpringBox Virtual iOS")
+                            Text("SpringBox Real SBHome")
                                 .font(.headline)
-                            Text("Rootless Container • /var/jb")
+                            Text(RealSpringBoardHost.runtimeSummary())
                                 .font(.caption)
+                                .foregroundColor(Color(hex: "2CB1BC"))
+                            Text("DarwinFS /var/jb • \(DarwinFS.shared.activeDylibNames().count) active .dylib(s)")
+                                .font(.caption2)
                                 .foregroundColor(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
+                }
+
+                // LiveContainer Guest .ipa Loader
+                Section("LiveContainer Guest .ipa Loader") {
+                    Button {
+                        showIpaPicker = true
+                    } label: {
+                        Label("Import .ipa App to Home Screen", systemImage: "square.and.arrow.down.on.square")
+                    }
+                    if sb.guestApps.isEmpty {
+                        Text("Import any decrypted/unsigned .ipa to patch its arm64 Mach-O (MH_EXECUTE -> MH_DYLIB) and add a real SBIconView to the Home Screen.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(sb.guestApps) { guest in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(guest.displayName).font(.subheadline.weight(.semibold))
+                                    Text(guest.bundleId).font(.caption2).foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                Button("Launch") {
+                                    sb.activeApp = nil
+                                    sb.launchGuestApp(bundleId: guest.bundleId)
+                                }
+                                .buttonStyle(.bordered)
+                                .font(.caption.bold())
+                            }
+                        }
+                    }
+                }
+                .fileImporter(isPresented: $showIpaPicker, allowedContentTypes: [.data, .item]) { result in
+                    if case .success(let url) = result {
+                        do {
+                            let rec = try sb.importGuestIPA(at: url)
+                            ipaImportNotice = "Imported \(rec.displayName) (\(rec.bundleId)) into /var/jb/Applications & patched arm64 Mach-O!"
+                        } catch {
+                            ipaImportNotice = "Import failed: \(error.localizedDescription)"
+                        }
+                    }
+                }
+                .alert("LiveContainer .ipa Import", isPresented: Binding(get: { ipaImportNotice != nil }, set: { if !$0 { ipaImportNotice = nil } })) {
+                    Button("OK", role: .cancel) { ipaImportNotice = nil }
+                } message: {
+                    Text(ipaImportNotice ?? "")
                 }
 
                 // Wallpaper & Appearance

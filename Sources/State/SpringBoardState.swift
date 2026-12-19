@@ -20,6 +20,9 @@ final class SpringBoardState: ObservableObject {
     @Published var installedPackages: [String: InstalledRecord]
     @Published var availableThemes: [SnowboardTheme] = []
     @Published var customWallpaperImage: UIImage? = nil
+    @Published var guestApps: [GuestAppRecord] = []
+    @Published var activeGuestRecord: GuestAppRecord? = nil
+    @Published var activeGuestLaunchResult: LCGuestLaunchResult? = nil
 
     init() {
         let cm = ContainerManager.shared
@@ -36,22 +39,54 @@ final class SpringBoardState: ObservableObject {
                 ("com.springbox.tweak.jellyfish", "Jellyfish", "1.6.4", "Tweaks"),
             ]
             for (id, name, ver, sec) in defaults {
+                let files = DarwinFS.shared.installTweakArtifacts(packageId: id, name: name, version: ver, section: sec)
                 installed[id] = InstalledRecord(
                     packageId: id,
                     name: name,
                     version: ver,
                     section: sec,
                     installedDate: Date(),
-                    extractedFiles: [],
+                    extractedFiles: files,
                     isBuiltIn: true,
                     sourceURL: "springbox://builtin"
                 )
             }
             cm.saveInstalledPackages(installed)
         }
+        // Ensure every installed package has its on-disk .dylib/.plist/dpkg artifacts
+        for rec in installed.values {
+            let base = DarwinFS.shared.tweakBinaryBaseName(for: rec.packageId)
+            let dylibPath = DarwinFS.shared.dylibsURL.appendingPathComponent("\(base).dylib").path
+            if rec.section.lowercased() != "themes" && !FileManager.default.fileExists(atPath: dylibPath) {
+                _ = DarwinFS.shared.installTweakArtifacts(packageId: rec.packageId, name: rec.name, version: rec.version, section: rec.section)
+            }
+        }
+        DarwinFS.shared.writeDebianDpkgStatus(installed: installed)
         self.installedPackages = installed
-        self.apps = SpringBoardState.defaultApps()
+        self.guestApps = IPAContainerManager.shared.loadGuestApps()
+        self.apps = SpringBoardState.mergedApps(guestApps: self.guestApps)
         self.availableThemes = cm.discoverThemes(installed: installed)
+    }
+
+    static func mergedApps(guestApps: [GuestAppRecord]) -> [AppIconItem] {
+        var list = defaultApps()
+        for guest in guestApps {
+            list.append(AppIconItem(
+                id: "guest-\(guest.bundleId)",
+                bundleId: guest.bundleId,
+                name: guest.displayName,
+                systemImage: "app.dashed",
+                colorHex: "6366F1",
+                secondaryColorHex: "3B82F6",
+                action: .guestApp(guest.bundleId),
+                badgeCount: 0,
+                page: 1,
+                isDock: false,
+                isHidden: false,
+                customIconPath: guest.iconRelPath
+            ))
+        }
+        return list
     }
 
     static func defaultApps() -> [AppIconItem] {
@@ -166,6 +201,8 @@ final class SpringBoardState: ObservableObject {
             if let url = URL(string: scheme) {
                 UIApplication.shared.open(url)
             }
+        case .guestApp(let bundleId):
+            launchGuestApp(bundleId: bundleId)
         }
     }
 
@@ -196,6 +233,64 @@ final class SpringBoardState: ObservableObject {
         customWallpaperImage = image
         ContainerManager.shared.saveCustomWallpaper(image)
         settings.useCustomWallpaper = true
+    }
+
+    func importLocalDeb(at sourceURL: URL) throws -> InstalledRecord {
+        let accessed = sourceURL.startAccessingSecurityScopedResource()
+        defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }
+
+        let tmpCopy = DarwinFS.shared.tmpURL.appendingPathComponent(sourceURL.lastPathComponent)
+        try? FileManager.default.removeItem(at: tmpCopy)
+        try FileManager.default.copyItem(at: sourceURL, to: tmpCopy)
+
+        let res = try DebExtractor.extractDeb(at: tmpCopy, into: DarwinFS.shared.jbRootURL)
+        let pkgId = res.controlFields["Package"] ?? sourceURL.deletingPathExtension().lastPathComponent
+        let name = res.controlFields["Name"] ?? pkgId
+        let ver = res.controlFields["Version"] ?? "1.0.0"
+        let sec = res.controlFields["Section"] ?? "Tweaks"
+
+        let listURL = DarwinFS.shared.dpkgInfoURL.appendingPathComponent("\(pkgId).list")
+        let manifest = res.extractedFiles.map { "/var/jb/" + $0 }.joined(separator: "\n") + "\n"
+        try? manifest.write(to: listURL, atomically: true, encoding: .utf8)
+
+        let record = InstalledRecord(
+            packageId: pkgId,
+            name: name,
+            version: ver,
+            section: sec,
+            installedDate: Date(),
+            extractedFiles: res.extractedFiles,
+            isBuiltIn: false,
+            sourceURL: "file://local-deb"
+        )
+        var updated = installedPackages
+        updated[pkgId] = record
+        syncAfterPackageChange(updated)
+        return record
+    }
+
+    func importGuestIPA(at url: URL) throws -> GuestAppRecord {
+        let rec = try IPAContainerManager.shared.importIPA(from: url)
+        self.guestApps = IPAContainerManager.shared.loadGuestApps()
+        self.apps = SpringBoardState.mergedApps(guestApps: self.guestApps)
+        return rec
+    }
+
+    func removeGuestApp(bundleId: String) {
+        IPAContainerManager.shared.removeGuestApp(bundleId: bundleId)
+        self.guestApps = IPAContainerManager.shared.loadGuestApps()
+        self.apps = SpringBoardState.mergedApps(guestApps: self.guestApps)
+        if activeGuestRecord?.bundleId == bundleId {
+            activeGuestRecord = nil
+            activeGuestLaunchResult = nil
+        }
+    }
+
+    func launchGuestApp(bundleId: String) {
+        guard let rec = guestApps.first(where: { $0.bundleId == bundleId }) else { return }
+        let result = IPAContainerManager.shared.launchGuestApp(rec)
+        activeGuestRecord = rec
+        activeGuestLaunchResult = result
     }
 
     func respring() {

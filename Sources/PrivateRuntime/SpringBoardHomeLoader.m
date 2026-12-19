@@ -1,4 +1,5 @@
 #import "SpringBoardHomeLoader.h"
+#import "RealSpringBoardHost.h"
 #import <dlfcn.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -428,9 +429,23 @@ static UIView *SBHAsView(id obj, NSMutableArray<NSString *> *log) {
             UIView *v = SBHAsView(obj, log);
             if (!v) continue;
             v.frame = CGRectMake(14, y, W - 28, 96);
+            v.backgroundColor = [UIColor clearColor];
+            v.opaque = NO;
             v.layer.cornerRadius = 34;
             v.layer.cornerCurve = kCACornerCurveContinuous;
+            v.layer.borderWidth = 0.8;
+            v.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.24].CGColor;
             v.clipsToBounds = YES;
+            SEL setUsesGlass = NSSelectorFromString(@"setUsesGlass:");
+            if (SBHResponds(v, setUsesGlass)) {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(v, setUsesGlass, YES);
+                SBHLog(log, @"  setUsesGlass:YES applied");
+            }
+            UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+            UIVisualEffectView *blurV = [[UIVisualEffectView alloc] initWithEffect:blur];
+            blurV.frame = v.bounds;
+            blurV.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            [v insertSubview:blurV atIndex:0];
             [container addSubview:v];
             y += 108;
             hosted++;

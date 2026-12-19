@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SpringBoardView: View {
     @EnvironmentObject var sb: SpringBoardState
@@ -22,19 +23,31 @@ struct SpringBoardView: View {
         sb.isTweakInstalled("com.springbox.tweak.floatingdock") && sb.settings.floatingDockEnabled
     }
 
+    private var noLabelsActive: Bool {
+        sb.isTweakInstalled("com.springbox.tweak.nolabels") && sb.settings.noLabelsEnabled
+    }
+
+    private var snowboardActive: Bool {
+        sb.isTweakInstalled("com.springbox.tweak.snowboard") && sb.settings.snowboardEnabled
+    }
+
+    private var colorBadgesInstalled: Bool {
+        sb.isTweakInstalled("com.springbox.tweak.colorbadges")
+    }
+
     var body: some View {
         ZStack {
-            // 1. Wallpaper
+            // 1. Wallpaper (edge-to-edge)
             WallpaperView()
 
-            // 2. Main Home Screen
+            // 2. Real SpringBoardHome.framework Home Screen
             VStack(spacing: 0) {
                 // Jiggle Mode Done Pill
                 if sb.isJiggling {
                     HStack {
-                        Text("Tap an icon to reorder • Tap - to hide")
+                        Text("Real SBIconView Wiggle • Tap − to hide")
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(.white.opacity(0.85))
+                            .foregroundColor(.white.opacity(0.88))
                         Spacer()
                         Button {
                             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
@@ -51,10 +64,10 @@ struct SpringBoardView: View {
                         }
                     }
                     .padding(.horizontal, 22)
-                    .padding(.top, 8)
+                    .padding(.top, 6)
                 }
 
-                // Swipeable Home Screen Pages with Cylinder Reborn 3D Effects
+                // Swipeable Home Screen Pages with Real SBIconView + Cylinder Reborn 3D Effects
                 GeometryReader { outerGeo in
                     let pageWidth = outerGeo.size.width
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -62,7 +75,7 @@ struct SpringBoardView: View {
                             ForEach(0..<sb.pageCount, id: \.self) { pageIndex in
                                 GeometryReader { pageGeo in
                                     let minX = pageGeo.frame(in: .named("springboardScroll")).minX
-                                    let progress = minX / max(pageWidth, 1) // 0 = centered, -1 = left, +1 = right
+                                    let progress = minX / max(pageWidth, 1)
                                     homePage(pageIndex)
                                         .modifier(CylinderPageModifier(effect: activeCylinder, progress: progress))
                                         .onChange(of: abs(progress) < 0.35) { _, isCenter in
@@ -87,28 +100,26 @@ struct SpringBoardView: View {
                 }
                 .padding(.vertical, 8)
 
-                // Dock
+                // Real SBFloatingDockPlatterView Dock
                 dockView
-                    .padding(.horizontal, isFloatingDock ? 26 : 14)
-                    .padding(.bottom, isFloatingDock ? 18 : 8)
+                    .padding(.horizontal, isFloatingDock ? 24 : 14)
+                    .padding(.bottom, isFloatingDock ? 14 : 6)
             }
-            // Respect the real top safe area (Dynamic Island / status bar) and bottom
-            // safe area (home indicator). Only the wallpaper is edge-to-edge.
-            .padding(.top, 14)
+            .padding(.top, 12)
 
-            // 3. Active Built-in App Overlay
+            // 3. Active Built-in App Overlay (respects safe areas; swipe-up bar pinned at real bottom edge)
             if let app = sb.activeApp {
                 ZStack(alignment: .bottom) {
                     appContentView(app)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
+                        .background(Color(UIColor.systemBackground).ignoresSafeArea())
 
-                    // Home Indicator Bar to return to SpringBoard
-                    homeIndicatorBar
+                    // Pinned strictly at the physical bottom edge (8pt up), never floating over content
+                    bottomEdgeReturnStrip
                 }
                 .transition(.asymmetric(
-                    insertion: .scale(scale: 0.86).combined(with: .opacity),
-                    removal: .scale(scale: 0.90).combined(with: .opacity)
+                    insertion: .scale(scale: 0.88).combined(with: .opacity),
+                    removal: .scale(scale: 0.92).combined(with: .opacity)
                 ))
                 .zIndex(20)
             }
@@ -133,6 +144,15 @@ struct SpringBoardView: View {
             }
         }
         .preferredColorScheme(sb.settings.darkModeEnabled ? .dark : .light)
+        .onAppear {
+            _ = RealSpringBoardHost.ensureFrameworksLoaded()
+        }
+        .sheet(item: $sb.activeGuestRecord) { rec in
+            if let res = sb.activeGuestLaunchResult {
+                GuestAppLaunchSheetView(record: rec, result: res)
+                    .environmentObject(sb)
+            }
+        }
         .gesture(
             DragGesture(minimumDistance: 35)
                 .onEnded { val in
@@ -152,66 +172,116 @@ struct SpringBoardView: View {
         )
     }
 
+    private func realIconTile(item: AppIconItem, size: CGFloat, showLabel: Bool) -> some View {
+        let labelVisible = showLabel && !noLabelsActive
+        let cornerRadius = max(6, min(size / 2, CGFloat(sb.settings.iconCornerRadius) * (size / 60.0)))
+        let art = IconArtworkRenderer.renderIcon(
+            item: item,
+            size: size,
+            themeId: sb.settings.activeThemeId,
+            snowboardEnabled: snowboardActive,
+            availableThemes: sb.availableThemes
+        )
+        let badgeStr: String? = item.badgeCount > 0 ? "\(item.badgeCount)" : nil
+        let badgeCol = IconArtworkRenderer.badgeUIColor(
+            item: item,
+            settings: sb.settings,
+            colorBadgesInstalled: colorBadgesInstalled
+        )
+        let hideClosure: (() -> Void)? = item.isDock ? nil : {
+            withAnimation(.spring()) {
+                sb.hideApp(item)
+            }
+        }
+
+        return RealSBIconViewRepresentable(
+            item: item,
+            size: size,
+            showLabel: labelVisible,
+            editing: sb.isJiggling,
+            cornerRadius: cornerRadius,
+            badgeText: badgeStr,
+            badgeColor: badgeCol,
+            image: art,
+            onTap: {
+                if sb.isJiggling {
+                    withAnimation { sb.isJiggling = false }
+                } else {
+                    sb.launch(item)
+                }
+            },
+            onLongPress: {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
+                    sb.isJiggling.toggle()
+                }
+            },
+            onHide: hideClosure
+        )
+        .frame(width: max(size + 14, 68), height: labelVisible ? size + 20 : size)
+    }
+
     private func homePage(_ page: Int) -> some View {
         let items = sb.appsForPage(page)
-        let cols = Array(repeating: GridItem(.flexible(), spacing: 14), count: gridColumns)
-        let iconSize: CGFloat = gridColumns >= 5 ? 52 : (gridColumns == 3 ? 68 : 60)
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: gridColumns)
+        let iconSize: CGFloat = gridColumns >= 5 ? 52 : (gridColumns == 3 ? 66 : 60)
 
         return ScrollView(.vertical, showsIndicators: false) {
-            LazyVGrid(columns: cols, spacing: 20) {
+            LazyVGrid(columns: cols, spacing: 18) {
                 ForEach(items) { item in
-                    AppIconView(item: item, showLabel: true, size: iconSize)
+                    realIconTile(item: item, size: iconSize, showLabel: true)
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 18)
             .padding(.top, 4)
-            .padding(.bottom, 24)
+            .padding(.bottom, 20)
         }
     }
 
     private var dockView: some View {
         let dockItems = sb.dockApps
         let dockIconSize: CGFloat = dockItems.count >= 6 ? 48 : (dockItems.count == 5 ? 54 : 60)
+        let dockRadius: CGFloat = isFloatingDock ? 32 : 34
 
-        return HStack(spacing: dockItems.count >= 5 ? 10 : 18) {
-            ForEach(dockItems) { item in
-                AppIconView(item: item, showLabel: false, size: dockIconSize)
+        return ZStack {
+            // Real Apple SBFloatingDockPlatterView with translucent frosted glass
+            RealSBDockPlatterView(cornerRadius: dockRadius, floatingStyle: isFloatingDock)
+                .frame(height: dockIconSize + 24)
+
+            HStack(spacing: dockItems.count >= 5 ? 6 : 12) {
+                ForEach(dockItems) { item in
+                    realIconTile(item: item, size: dockIconSize, showLabel: false)
+                }
             }
+            .padding(.horizontal, isFloatingDock ? 14 : 12)
         }
-        .padding(.horizontal, isFloatingDock ? 18 : 16)
-        .padding(.vertical, 13)
         .frame(maxWidth: isFloatingDock ? nil : .infinity)
-        .background(.ultraThinMaterial)
-        .background(Color.white.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: isFloatingDock ? 32 : 34, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: isFloatingDock ? 32 : 34, style: .continuous)
-                .stroke(Color.white.opacity(0.22), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(isFloatingDock ? 0.35 : 0.18), radius: isFloatingDock ? 16 : 8, y: 6)
+        .shadow(color: .black.opacity(isFloatingDock ? 0.32 : 0.16), radius: isFloatingDock ? 14 : 8, y: 5)
     }
 
-    private var homeIndicatorBar: some View {
-        VStack(spacing: 0) {
-            Capsule()
-                .fill(Color.primary.opacity(0.45))
-                .frame(width: 138, height: 5)
-                .padding(.vertical, 10)
-        }
-        .frame(maxWidth: .infinity)
-        .background(Color.clear)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            closeActiveApp()
-        }
-        .gesture(
-            DragGesture(minimumDistance: 15)
-                .onEnded { val in
-                    if val.translation.height < -25 {
-                        closeActiveApp()
+    /// Subtle swipe-up/tap strip pinned strictly to the bottom physical edge so it never floats over app UI.
+    private var bottomEdgeReturnStrip: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.28))
+                    .frame(width: 134, height: 4.5)
+                    .padding(.bottom, 7)
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+            .onTapGesture {
+                closeActiveApp()
+            }
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onEnded { val in
+                        if val.translation.height < -20 {
+                            closeActiveApp()
+                        }
                     }
-                }
-        )
+            )
     }
 
     private func closeActiveApp() {
@@ -244,67 +314,42 @@ struct SpringBoardView: View {
 // MARK: - Cylinder Reborn 3D Page-Scroll Modifier
 struct CylinderPageModifier: ViewModifier {
     let effect: CylinderEffect
-    let progress: CGFloat // 0 centered, -1 scrolled left, +1 scrolled right
+    let progress: CGFloat
 
     func body(content: Content) -> some View {
         let clamped = max(-1.2, min(1.2, progress))
         switch effect {
         case .none:
             content
-
         case .cubeOutside:
             content
-                .rotation3DEffect(
-                    .degrees(Double(clamped) * 52),
-                    axis: (x: 0, y: 1, z: 0),
-                    anchor: clamped > 0 ? .leading : .trailing,
-                    perspective: 0.55
-                )
-
+                .rotation3DEffect(.degrees(Double(clamped) * 58), axis: (x: 0, y: 1, z: 0), anchor: clamped > 0 ? .leading : .trailing, perspective: 0.65)
+                .opacity(1.0 - abs(Double(clamped)) * 0.25)
         case .cubeInside:
             content
-                .rotation3DEffect(
-                    .degrees(Double(-clamped) * 52),
-                    axis: (x: 0, y: 1, z: 0),
-                    anchor: clamped > 0 ? .leading : .trailing,
-                    perspective: 0.55
-                )
-
+                .rotation3DEffect(.degrees(Double(-clamped) * 55), axis: (x: 0, y: 1, z: 0), anchor: clamped > 0 ? .leading : .trailing, perspective: 0.65)
         case .spin:
             content
                 .rotationEffect(.degrees(Double(clamped) * 180))
-                .scaleEffect(max(0.55, 1.0 - abs(clamped) * 0.4))
-                .opacity(max(0.15, 1.0 - abs(clamped) * 0.8))
-
+                .scaleEffect(max(0.4, 1.0 - abs(clamped) * 0.45))
+                .opacity(1.0 - abs(Double(clamped)) * 0.6)
         case .wheel:
             content
                 .rotationEffect(.degrees(Double(clamped) * 32), anchor: .bottom)
-                .offset(y: abs(clamped) * 55)
-
+                .offset(y: abs(clamped) * 45)
         case .pageFade:
             content
-                .scaleEffect(max(0.84, 1.0 - abs(clamped) * 0.16))
-                .opacity(max(0.05, 1.0 - abs(clamped) * 0.95))
-
+                .opacity(max(0.0, 1.0 - abs(Double(clamped)) * 1.1))
+                .scaleEffect(1.0 - abs(clamped) * 0.08)
         case .hinge:
             content
-                .rotation3DEffect(
-                    .degrees(Double(clamped) * 75),
-                    axis: (x: 0, y: 1, z: 0),
-                    anchor: .leading,
-                    perspective: 0.45
-                )
-                .opacity(max(0.2, 1.0 - abs(clamped) * 0.65))
-
+                .rotation3DEffect(.degrees(Double(clamped) * 80), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.5)
+                .opacity(1.0 - abs(Double(clamped)) * 0.5)
         case .vortex:
             content
-                .rotation3DEffect(
-                    .degrees(Double(clamped) * 85),
-                    axis: (x: 0.3, y: 1, z: 0.4),
-                    perspective: 0.5
-                )
-                .scaleEffect(max(0.45, 1.0 - abs(clamped) * 0.5))
-                .opacity(max(0.1, 1.0 - abs(clamped) * 0.85))
+                .rotationEffect(.degrees(Double(clamped) * 360))
+                .scaleEffect(max(0.15, 1.0 - abs(clamped) * 0.85))
+                .opacity(max(0.0, 1.0 - abs(Double(clamped)) * 0.9))
         }
     }
 }

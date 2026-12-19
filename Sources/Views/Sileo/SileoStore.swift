@@ -172,20 +172,29 @@ final class SileoStore: ObservableObject {
             case .install(let pkg):
                 queueLogs.append("-> Preparing to install \(pkg.name) (\(pkg.version))...")
                 if pkg.isBuiltIn {
-                    try? await Task.sleep(nanoseconds: 280_000_000)
+                    try? await Task.sleep(nanoseconds: 240_000_000)
+                    let artifacts = DarwinFS.shared.installTweakArtifacts(
+                        packageId: pkg.packageId,
+                        name: pkg.name,
+                        version: pkg.version,
+                        section: pkg.section
+                    )
                     let record = InstalledRecord(
                         packageId: pkg.packageId,
                         name: pkg.name,
                         version: pkg.version,
                         section: pkg.section,
                         installedDate: Date(),
-                        extractedFiles: [],
+                        extractedFiles: artifacts,
                         isBuiltIn: true,
                         sourceURL: pkg.sourceURL
                     )
                     installed[pkg.packageId] = record
-                    queueLogs.append("   Setting up \(pkg.packageId) (\(pkg.version)) in SpringBox...")
-                    queueLogs.append("   [OK] Installed \(pkg.name)")
+                    queueLogs.append("   Unpacking \(pkg.packageId) (\(pkg.version)) into /var/jb...")
+                    for f in artifacts {
+                        queueLogs.append("     + /var/jb/\(f)")
+                    }
+                    queueLogs.append("   [OK] Installed \(pkg.name) (updated /var/jb/Library/dpkg/status)")
                 } else {
                     let safeName = pkg.packageId.replacingOccurrences(of: "/", with: "_")
                     let debDest = ContainerManager.shared.tmpURL.appendingPathComponent("\(safeName)_\(pkg.version).deb")
@@ -229,8 +238,9 @@ final class SileoStore: ObservableObject {
                     ContainerManager.shared.removeExtractedFiles(rec.extractedFiles)
                     queueLogs.append("   Removed \(rec.extractedFiles.count) extracted file(s) from /var/jb/")
                 }
+                DarwinFS.shared.removeTweakArtifacts(packageId: rec.packageId)
                 installed.removeValue(forKey: rec.packageId)
-                queueLogs.append("   [OK] Uninstalled \(rec.name)")
+                queueLogs.append("   [OK] Uninstalled \(rec.name) (cleaned /var/jb & dpkg/status)")
             }
 
             queueProgress = Double(index + 1) / total

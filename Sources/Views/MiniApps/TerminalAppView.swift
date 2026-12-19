@@ -1,217 +1,249 @@
 import SwiftUI
+import UIKit
+import SwiftTerm
+
+/// Real upstream SwiftTerm VT100/xterm TerminalView bridge wired to DarwinShell (/var/jb).
+struct SwiftTermBridgeView: UIViewRepresentable {
+    let springBoard: SpringBoardState
+    let sileo: SileoStore
+    let controller: SwiftTermController
+
+    func makeUIView(context: Context) -> TerminalView {
+        let tv = TerminalView(frame: .zero)
+        tv.nativeBackgroundColor = UIColor(red: 0.04, green: 0.05, blue: 0.07, alpha: 1.0)
+        tv.nativeForegroundColor = UIColor(red: 0.90, green: 0.94, blue: 0.96, alpha: 1.0)
+        tv.caretColor = UIColor(Color(hex: "2CB1BC"))
+        tv.font = UIFont.monospacedSystemFont(ofSize: 13.0, weight: .regular)
+        tv.terminalDelegate = controller
+        controller.attach(terminalView: tv, springBoard: springBoard, sileo: sileo)
+        return tv
+    }
+
+    func updateUIView(_ uiView: TerminalView, context: Context) {}
+}
+
+@MainActor
+final class SwiftTermController: ObservableObject, TerminalViewDelegate {
+    private weak var terminalView: TerminalView?
+    private weak var springBoard: SpringBoardState?
+    private weak var sileo: SileoStore?
+    private let shell = DarwinShell()
+    private var lineBuffer: String = ""
+    private var historyCursor: Int = 0
+    private var didBoot = false
+
+    @Published var currentPath: String = "/var/jb"
+
+    func attach(terminalView: TerminalView, springBoard: SpringBoardState, sileo: SileoStore) {
+        self.terminalView = terminalView
+        self.springBoard = springBoard
+        self.sileo = sileo
+        guard !didBoot else { return }
+        didBoot = true
+        feedLine("\u{1B}[1;36mSpringBox NewTerm\u{1B}[0m — powered by \u{1B}[1mSwiftTerm VT100\u{1B}[0m + \u{1B}[32mDarwinFS (/var/jb)\u{1B}[0m")
+        feedLine("Type \u{1B}[1mhelp\u{1B}[0m, \u{1B}[1msbprobe\u{1B}[0m, \u{1B}[1mdpkg -l\u{1B}[0m, or \u{1B}[1mls -la\u{1B}[0m.")
+        feedPrompt()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            terminalView.becomeFirstResponder()
+        }
+    }
+
+    func runQuickCommand(_ cmd: String) {
+        guard let tv = terminalView else { return }
+        // Clear any partial buffer visually
+        for _ in lineBuffer { tv.feed(text: "\u{08} \u{08}") }
+        lineBuffer = cmd
+        tv.feed(text: cmd)
+        submitCurrentLine()
+    }
+
+    func navigateHistory(up: Bool) {
+        guard let tv = terminalView, !shell.history.isEmpty else { return }
+        if up {
+            historyCursor = max(0, historyCursor - 1)
+        } else {
+            historyCursor = min(shell.history.count, historyCursor + 1)
+        }
+        for _ in lineBuffer { tv.feed(text: "\u{08} \u{08}") }
+        if historyCursor < shell.history.count {
+            lineBuffer = shell.history[historyCursor]
+            tv.feed(text: lineBuffer)
+        } else {
+            lineBuffer = ""
+        }
+    }
+
+    func sendCtrlC() {
+        lineBuffer = ""
+        terminalView?.feed(text: "^C\r\n")
+        feedPrompt()
+    }
+
+    private func feedLine(_ text: String) {
+        terminalView?.feed(text: text.replacingOccurrences(of: "\n", with: "\r\n") + "\r\n")
+    }
+
+    private func feedPrompt() {
+        currentPath = shell.cwd
+        terminalView?.feed(text: shell.promptANSI)
+    }
+
+    private func submitCurrentLine() {
+        let cmd = lineBuffer
+        lineBuffer = ""
+        terminalView?.feed(text: "\r\n")
+        if let sb = springBoard, let sil = sileo {
+            let res = shell.execute(cmd, springBoard: sb, sileo: sil)
+            historyCursor = shell.history.count
+            if res.clearScreen {
+                terminalView?.feed(text: "\u{1B}[2J\u{1B}[H")
+            } else if !res.output.isEmpty {
+                feedLine(res.output)
+            }
+        }
+        feedPrompt()
+    }
+
+    // MARK: - SwiftTerm TerminalViewDelegate (1.2.2)
+    nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
+    nonisolated func setTerminalTitle(source: TerminalView, title: String) {}
+    nonisolated func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    nonisolated func scrolled(source: TerminalView, position: Double) {}
+    nonisolated func bell(source: TerminalView) {}
+    nonisolated func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+    nonisolated func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+
+    nonisolated func clipboardCopy(source: TerminalView, content: Data) {
+        if let str = String(data: content, encoding: .utf8) {
+            Task { @MainActor in UIPasteboard.general.string = str }
+        }
+    }
+
+    nonisolated func requestOpenLink(source: TerminalView, link: String, params: [String : String]) {
+        if let url = URL(string: link) {
+            Task { @MainActor in UIApplication.shared.open(url) }
+        }
+    }
+
+    nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        let bytes = Array(data)
+        Task { @MainActor [weak self] in
+            self?.handleInputBytes(bytes)
+        }
+    }
+
+    private func handleInputBytes(_ bytes: [UInt8]) {
+        guard let tv = terminalView else { return }
+
+        // Handle VT100 arrow keys: ESC [ A (up), ESC [ B (down)
+        if bytes == [0x1B, 0x5B, 0x41] {
+            navigateHistory(up: true)
+            return
+        }
+        if bytes == [0x1B, 0x5B, 0x42] {
+            navigateHistory(up: false)
+            return
+        }
+
+        for b in bytes {
+            switch b {
+            case 0x0D, 0x0A: // Enter
+                submitCurrentLine()
+            case 0x7F, 0x08: // Backspace
+                if !lineBuffer.isEmpty {
+                    lineBuffer.removeLast()
+                    tv.feed(text: "\u{08} \u{08}")
+                }
+            case 0x03: // Ctrl-C
+                sendCtrlC()
+            case 0x0C: // Ctrl-L
+                tv.feed(text: "\u{1B}[2J\u{1B}[H")
+                feedPrompt()
+                tv.feed(text: lineBuffer)
+            default:
+                if b >= 0x20 && b < 0x7F {
+                    let ch = String(UnicodeScalar(b))
+                    lineBuffer.append(ch)
+                    tv.feed(text: ch)
+                }
+            }
+        }
+    }
+}
 
 struct TerminalAppView: View {
     @EnvironmentObject var sb: SpringBoardState
     @EnvironmentObject var sileo: SileoStore
+    @StateObject private var controller = SwiftTermController()
 
-    @State private var cwd: URL = ContainerManager.shared.jbRootURL
-    @State private var inputText: String = ""
-    @State private var lines: [String] = [
-        "SpringBox NewTerm v1.0 (rootless /var/jb)",
-        "Type 'help' for available commands.",
-        ""
-    ]
-
-    private var rootURL: URL { ContainerManager.shared.jbRootURL }
-
-    private var promptPath: String {
-        let rel = cwd.path.replacingOccurrences(of: rootURL.path, with: "")
-        return rel.isEmpty ? "/var/jb" : "/var/jb\(rel)"
-    }
+    private let quickCommands = ["ls -la", "dpkg -l", "sbprobe", "ipa list", "sbreload"]
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top Bar
+            // Header
             HStack {
-                Text("mobile@SpringBox:\(promptPath)")
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                Image(systemName: "terminal.fill")
                     .foregroundColor(Color(hex: "2CB1BC"))
+                Text("NewTerm • \(controller.currentPath)")
+                    .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                 Spacer()
                 Button("Close") {
                     sb.activeApp = nil
                 }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.white.opacity(0.8))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(Color(hex: "2CB1BC"))
             }
             .padding(.horizontal, 16)
-            .padding(.top, 52)
-            .padding(.bottom, 10)
-            .background(Color(hex: "111116"))
-
-            // Output Scroll
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
-                            Text(line)
-                                .font(.system(size: 13, design: .monospaced))
-                                .foregroundColor(line.hasPrefix("mobile@") ? Color(hex: "2CB1BC") : .green.opacity(0.92))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id(idx)
-                        }
-                    }
-                    .padding(14)
-                }
-                .onChange(of: lines.count) { _, _ in
-                    if let last = lines.indices.last {
-                        proxy.scrollTo(last, anchor: .bottom)
-                    }
-                }
-            }
-            .background(Color.black)
-
-            // Input bar
-            HStack(spacing: 8) {
-                Text("$")
-                    .font(.system(size: 15, weight: .bold, design: .monospaced))
-                    .foregroundColor(Color(hex: "2CB1BC"))
-                TextField("Enter command...", text: $inputText)
-                    .font(.system(size: 14, design: .monospaced))
-                    .foregroundColor(.white)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-                    .onSubmit { runCommand() }
-                Button("Run") { runCommand() }
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color(hex: "2CB1BC"))
-                    .clipShape(Capsule())
-            }
-            .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .padding(.bottom, 26)
-            .background(Color(hex: "111116"))
-        }
-        .ignoresSafeArea()
-    }
+            .background(Color(hex: "11131A"))
 
-    private func runCommand() {
-        let raw = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        inputText = ""
-        guard !raw.isEmpty else { return }
+            // Real upstream SwiftTerm VT100/xterm view
+            SwiftTermBridgeView(springBoard: sb, sileo: sileo, controller: controller)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-        lines.append("mobile@SpringBox:\(promptPath)$ \(raw)")
-        let parts = raw.split(separator: " ").map(String.init)
-        let cmd = parts[0].lowercased()
-        let args = Array(parts.dropFirst())
-        let fm = FileManager.default
+            // Quick-command & history bar
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button { controller.navigateHistory(up: true) } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .buttonStyle(TerminalKeyStyle())
 
-        switch cmd {
-        case "help":
-            lines.append("Commands: ls, cd <dir>, pwd, cat <file>, mkdir <dir>, rm <path>, dpkg -l, apt list, uname -a, whoami, respring, clear")
+                    Button { controller.navigateHistory(up: false) } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .buttonStyle(TerminalKeyStyle())
 
-        case "clear":
-            lines = []
+                    Button("^C") { controller.sendCtrlC() }
+                        .buttonStyle(TerminalKeyStyle())
 
-        case "pwd":
-            lines.append(promptPath)
-
-        case "whoami":
-            lines.append("mobile (sandboxed uid=501)")
-
-        case "uname":
-            lines.append("Darwin SpringBox 23.5.0 arm64 iPhone16,2 Virtual-SpringBoard")
-
-        case "ls":
-            let target = args.first.map { resolvePath($0) } ?? cwd
-            if let contents = try? fm.contentsOfDirectory(at: target, includingPropertiesForKeys: [.isDirectoryKey]) {
-                let sorted = contents.sorted { $0.lastPathComponent < $1.lastPathComponent }
-                if sorted.isEmpty {
-                    lines.append("(empty)")
-                } else {
-                    for u in sorted {
-                        let isDir = (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-                        lines.append(isDir ? "\(u.lastPathComponent)/" : u.lastPathComponent)
+                    ForEach(quickCommands, id: \.self) { cmd in
+                        Button(cmd) { controller.runQuickCommand(cmd) }
+                            .buttonStyle(TerminalKeyStyle())
                     }
                 }
-            } else {
-                lines.append("ls: cannot access '\(args.first ?? "")'")
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-
-        case "cd":
-            guard let destArg = args.first else {
-                cwd = rootURL
-                return
-            }
-            let target = resolvePath(destArg)
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: target.path, isDirectory: &isDir), isDir.boolValue, target.path.hasPrefix(rootURL.path) {
-                cwd = target
-            } else {
-                lines.append("cd: no such directory in /var/jb: \(destArg)")
-            }
-
-        case "cat":
-            guard let fileArg = args.first else {
-                lines.append("usage: cat <file>")
-                return
-            }
-            let target = resolvePath(fileArg)
-            if let text = try? String(contentsOf: target, encoding: .utf8) {
-                for l in text.prefix(2000).components(separatedBy: .newlines) {
-                    lines.append(l)
-                }
-            } else {
-                lines.append("cat: cannot read \(fileArg)")
-            }
-
-        case "mkdir":
-            guard let name = args.first else { lines.append("usage: mkdir <dir>"); return }
-            let target = resolvePath(name)
-            try? fm.createDirectory(at: target, withIntermediateDirectories: true)
-            lines.append("created \(name)")
-
-        case "rm":
-            guard let name = args.first else { lines.append("usage: rm <path>"); return }
-            let target = resolvePath(name)
-            if target.path != rootURL.path && target.path.hasPrefix(rootURL.path) {
-                do {
-                    try fm.removeItem(at: target)
-                    lines.append("removed \(name)")
-                } catch {
-                    lines.append("rm: \(error.localizedDescription)")
-                }
-            } else {
-                lines.append("rm: refused to remove root")
-            }
-
-        case "dpkg":
-            let pkgs = sb.installedPackages.values.sorted { $0.packageId < $1.packageId }
-            lines.append("Desired=Unknown/Install/Remove")
-            for p in pkgs {
-                lines.append("ii  \(p.packageId)  \(p.version)  \(p.name)")
-            }
-
-        case "apt":
-            lines.append("Sources: \(sileo.sources.count) • Available packages: \(sileo.allPackages.count)")
-            for s in sileo.sources {
-                lines.append(" - \(s.name) (\(s.url)) [\(s.isBuiltIn ? sileo.builtInPackages.count : s.packageCount) pkgs]")
-            }
-
-        case "respring":
-            lines.append("Restarting SpringBoard...")
-            sb.respring()
-
-        default:
-            lines.append("sh: \(cmd): command not found (try 'help')")
+            .background(Color(hex: "11131A"))
         }
+        .background(Color(hex: "0A0D12").ignoresSafeArea())
     }
+}
 
-    private func resolvePath(_ path: String) -> URL {
-        if path == "/" || path == "/var/jb" || path == "~" {
-            return rootURL
-        }
-        if path == ".." {
-            let parent = cwd.deletingLastPathComponent()
-            return parent.path.hasPrefix(rootURL.path) ? parent : rootURL
-        }
-        if path.hasPrefix("/var/jb/") {
-            let rel = String(path.dropFirst("/var/jb/".count))
-            return rootURL.appendingPathComponent(rel).standardized
-        }
-        return cwd.appendingPathComponent(path).standardized
+private struct TerminalKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .foregroundColor(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(configuration.isPressed ? 0.25 : 0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

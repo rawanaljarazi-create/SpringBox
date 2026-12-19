@@ -4,78 +4,38 @@ import UIKit
 final class ContainerManager {
     static let shared = ContainerManager()
 
-    let documentsURL: URL
-    let jbRootURL: URL
-    let themesURL: URL
-    let dylibsURL: URL
-    let dpkgURL: URL
-    let preferencesURL: URL
-    let tmpURL: URL
-    let sourcesListURL: URL
+    var documentsURL: URL { DarwinFS.shared.documentsURL }
+    var darwinRootURL: URL { DarwinFS.shared.darwinRootURL }
+    var jbRootURL: URL { DarwinFS.shared.jbRootURL }
+    var themesURL: URL { DarwinFS.shared.themesURL }
+    var dylibsURL: URL { DarwinFS.shared.dylibsURL }
+    var dpkgURL: URL { DarwinFS.shared.dpkgURL }
+    var preferencesURL: URL { DarwinFS.shared.preferencesURL }
+    var tmpURL: URL { DarwinFS.shared.tmpURL }
+    var sourcesListURL: URL { DarwinFS.shared.sourcesListURL }
 
-    private let statusFileURL: URL
-    private let tweakSettingsURL: URL
-    private let customWallpaperURL: URL
-    private let customSourcesURL: URL
+    private var statusFileURL: URL { DarwinFS.shared.dpkgStatusJSONURL }
+    private var tweakSettingsURL: URL { preferencesURL.appendingPathComponent("com.springbox.tweaks.json") }
+    private var customWallpaperURL: URL { preferencesURL.appendingPathComponent("wallpaper.jpg") }
+    private var customSourcesURL: URL { sourcesListURL.appendingPathComponent("springbox-sources.json") }
 
     private init() {
-        let fm = FileManager.default
-        documentsURL = fm.urls(for: .documentDirectory, in: .userDomainMask).first!
-        jbRootURL = documentsURL.appendingPathComponent("var/jb", isDirectory: true)
-        themesURL = jbRootURL.appendingPathComponent("Library/Themes", isDirectory: true)
-        dylibsURL = jbRootURL.appendingPathComponent("Library/MobileSubstrate/DynamicLibraries", isDirectory: true)
-        dpkgURL = jbRootURL.appendingPathComponent("Library/dpkg", isDirectory: true)
-        preferencesURL = jbRootURL.appendingPathComponent("var/mobile/Library/Preferences", isDirectory: true)
-        tmpURL = jbRootURL.appendingPathComponent("tmp", isDirectory: true)
-        sourcesListURL = jbRootURL.appendingPathComponent("etc/apt/sources.list.d", isDirectory: true)
-
-        statusFileURL = dpkgURL.appendingPathComponent("status.json")
-        tweakSettingsURL = preferencesURL.appendingPathComponent("com.springbox.tweaks.json")
-        customWallpaperURL = preferencesURL.appendingPathComponent("wallpaper.jpg")
-        customSourcesURL = sourcesListURL.appendingPathComponent("springbox-sources.json")
-
-        bootstrapFilesystem()
+        _ = DarwinFS.shared
     }
 
     func bootstrapFilesystem() {
-        let fm = FileManager.default
-        let dirs = [
-            jbRootURL,
-            themesURL,
-            dylibsURL,
-            dpkgURL,
-            preferencesURL,
-            tmpURL,
-            sourcesListURL,
-            jbRootURL.appendingPathComponent("usr/bin", isDirectory: true),
-            jbRootURL.appendingPathComponent("usr/lib", isDirectory: true),
-            jbRootURL.appendingPathComponent("Applications", isDirectory: true),
-        ]
-        for dir in dirs {
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        }
-
-        let readmeURL = jbRootURL.appendingPathComponent("README.txt")
-        if !fm.fileExists(atPath: readmeURL.path) {
-            let text = """
-            SpringBox Sandboxed Rootless Container (/var/jb)
-            -------------------------------------------------
-            Packages installed via Containerized Sileo are unpacked here.
-            - Library/Themes/*.theme/IconBundles/  -> Snowboard icon themes
-            - Library/MobileSubstrate/DynamicLibraries/ -> Extracted .dylibs
-            - Library/dpkg/status.json -> Installed package database
-            - var/mobile/Library/Preferences/ -> Tweak preferences
-            """
-            try? text.write(to: readmeURL, atomically: true, encoding: .utf8)
-        }
+        DarwinFS.shared.bootstrapFilesystem()
     }
 
-    // MARK: - Tweak Settings Persistence
+    // MARK: - Tweak Settings Persistence (JSON + real XML .plist under /var/jb/var/mobile/Library/Preferences)
     func loadTweakSettings() -> TweakSettings {
         guard let data = try? Data(contentsOf: tweakSettingsURL),
               let decoded = try? JSONDecoder().decode(TweakSettings.self, from: data) else {
-            return TweakSettings()
+            let defaults = TweakSettings()
+            DarwinFS.shared.writePreferencesPlist(defaults)
+            return defaults
         }
+        DarwinFS.shared.writePreferencesPlist(decoded)
         return decoded
     }
 
@@ -83,6 +43,7 @@ final class ContainerManager {
         if let data = try? JSONEncoder().encode(settings) {
             try? data.write(to: tweakSettingsURL, options: .atomic)
         }
+        DarwinFS.shared.writePreferencesPlist(settings)
     }
 
     // MARK: - Custom Wallpaper
@@ -97,12 +58,13 @@ final class ContainerManager {
         }
     }
 
-    // MARK: - Installed Packages (dpkg status.json)
+    // MARK: - Installed Packages (dpkg status + status.json)
     func loadInstalledPackages() -> [String: InstalledRecord] {
         guard let data = try? Data(contentsOf: statusFileURL),
               let decoded = try? JSONDecoder().decode([String: InstalledRecord].self, from: data) else {
             return [:]
         }
+        DarwinFS.shared.writeDebianDpkgStatus(installed: decoded)
         return decoded
     }
 
@@ -112,6 +74,7 @@ final class ContainerManager {
         if let data = try? encoder.encode(map) {
             try? data.write(to: statusFileURL, options: .atomic)
         }
+        DarwinFS.shared.writeDebianDpkgStatus(installed: map)
     }
 
     func removeExtractedFiles(_ relativePaths: [String]) {
@@ -177,7 +140,6 @@ final class ContainerManager {
                             .replacingOccurrences(of: "@3x", with: "")
                             .replacingOccurrences(of: "@2x", with: "")
                             .lowercased()
-                        // Prefer @3x or -large over @2x if already present
                         if iconMap[normalized] == nil || base.contains("@3x") || base.contains("-large") {
                             iconMap[normalized] = png.path
                         }
@@ -205,7 +167,7 @@ final class ContainerManager {
         let fm = FileManager.default
         var count = 0
         var bytes: Int64 = 0
-        if let enumerator = fm.enumerator(at: jbRootURL, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) {
+        if let enumerator = fm.enumerator(at: darwinRootURL, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) {
             for case let fileURL as URL in enumerator {
                 if let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
                    vals.isRegularFile == true {
